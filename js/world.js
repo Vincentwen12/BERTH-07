@@ -15,6 +15,13 @@ class World {
 
     this.sunDir = new THREE.Vector3(-0.42, 0.40, -0.66).normalize();
     this.envRT = null;
+    this._lightningT = U.rand(6, 13);
+    this._lightningFlash = 0;
+    this._lightningBolt = null;
+    this._ldir = new THREE.Vector3();
+    this._baseBg = new THREE.Color(0x05080c);
+    this._baseFog = new THREE.Color(0x2c3844);
+    this._flashColor = new THREE.Color(0xbcd6ff);
 
     scene.fog = new THREE.FogExp2(0x2c3844, 0.014);
     scene.background = new THREE.Color(0x05080c);
@@ -243,6 +250,9 @@ class World {
     this.scene.add(fill);
     this.scene.add(fill.target);
     this.fill = fill;
+    this.hemiBase = 1.45;
+    this.sunBase = 3.6;
+    this.fillBase = 0.85;
   }
 
   /* ---------------- 基础几何体 ---------------- */
@@ -653,6 +663,73 @@ class World {
       });
     }
     this.rainMax = max;
+    this.buildLightning();
+  }
+
+  buildLightning() {
+    const maxSegs = 72;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxSegs * 6), 3));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xdcecff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false, fog: false
+    });
+    const bolt = new THREE.LineSegments(geo, mat);
+    bolt.frustumCulled = false;
+    bolt.visible = false;
+    bolt.renderOrder = 5;
+    this.scene.add(bolt);
+    this._lightningBolt = bolt;
+    this._boltPos = geo.attributes.position;
+  }
+
+  triggerLightning(camera) {
+    this._lightningFlash = 0.5;
+    this._lightningT = U.rand(7, 16);
+    const bolt = this._lightningBolt;
+    if (!bolt) return;
+    const arr = this._boltPos.array;
+    let segs = 0;
+    const addSeg = (ax, ay, az, bx, by, bz) => {
+      if (segs >= 70) return;
+      const i = segs * 6;
+      arr[i] = ax; arr[i + 1] = ay; arr[i + 2] = az;
+      arr[i + 3] = bx; arr[i + 4] = by; arr[i + 5] = bz;
+      segs++;
+    };
+    camera.getWorldDirection(this._ldir);
+    const ang = Math.atan2(this._ldir.x, this._ldir.z) + U.rand(-0.65, 0.65);
+    const dist = U.rand(55, 90);
+    const baseX = camera.position.x + Math.sin(ang) * dist;
+    const baseZ = camera.position.z + Math.cos(ang) * dist;
+    const startX = baseX + U.rand(-8, 8), startZ = baseZ + U.rand(-8, 8);
+    const endX = baseX + U.rand(-10, 10), endZ = baseZ + U.rand(-10, 10);
+    const steps = 14;
+    let px = startX, py = 56, pz = startZ;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const nx = U.lerp(startX, endX, t) + (i < steps ? U.rand(-4, 4) * (1 - t * 0.7) : 0);
+      const nz = U.lerp(startZ, endZ, t) + (i < steps ? U.rand(-4, 4) * (1 - t * 0.7) : 0);
+      const ny = U.lerp(56, 2, t);
+      addSeg(px, py, pz, nx, ny, nz);
+      if ((i === 5 || i === 9) && segs < 60) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        let bx = nx, by = ny, bz = nz;
+        for (let j = 0; j < 4; j++) {
+          const ex = bx + side * U.rand(1.5, 4.5) + U.rand(-1, 1);
+          const ey = by - U.rand(2.5, 5.5);
+          const ez = bz + U.rand(-2.5, 2.5);
+          addSeg(bx, by, bz, ex, ey, ez);
+          bx = ex; by = ey; bz = ez;
+        }
+      }
+      px = nx; py = ny; pz = nz;
+    }
+    this._boltPos.needsUpdate = true;
+    bolt.geometry.setDrawRange(0, segs * 2);
+    bolt.visible = true;
+    window.dispatchEvent(new CustomEvent('berth-lightning'));
   }
 
   updateWeather(dt, camera) {
@@ -674,6 +751,40 @@ class World {
       arr[k + 3] = d.x + 0.035; arr[k + 4] = d.y - d.len; arr[k + 5] = d.z + 0.02;
     }
     this.rain.geometry.attributes.position.needsUpdate = true;
+
+    this._lightningT -= dt;
+    if (this._lightningT <= 0) this.triggerLightning(camera);
+    if (this._lightningFlash > 0) {
+      this._lightningFlash = Math.max(0, this._lightningFlash - dt);
+      if (this._lightningFlash > 0) {
+        const k = Math.pow(this._lightningFlash / 0.5, 1.8);
+        const flicker = k * (0.65 + 0.35 * Math.sin((0.5 - this._lightningFlash) * 85));
+        this.hemi.intensity = this.hemiBase + flicker * 3.2;
+        this.sun.intensity = this.sunBase + flicker * 4.8;
+        this.fill.intensity = this.fillBase + flicker * 1.3;
+        if (this._lightningBolt) this._lightningBolt.material.opacity = Math.min(1, flicker * 1.35);
+        if (this.scene.background && this.scene.background.isColor) {
+          this.scene.background.copy(this._baseBg).lerp(this._flashColor, flicker * 0.42);
+        }
+        if (this.scene.fog && this.scene.fog.color) {
+          this.scene.fog.color.copy(this._baseFog).lerp(this._flashColor, flicker * 0.32);
+        }
+      } else {
+        this.clearLightningFlash();
+      }
+    }
+  }
+
+  clearLightningFlash() {
+    this.hemi.intensity = this.hemiBase;
+    this.sun.intensity = this.sunBase;
+    this.fill.intensity = this.fillBase;
+    if (this._lightningBolt) {
+      this._lightningBolt.visible = false;
+      this._lightningBolt.material.opacity = 0;
+    }
+    if (this.scene.background && this.scene.background.isColor) this.scene.background.copy(this._baseBg);
+    if (this.scene.fog && this.scene.fog.color) this.scene.fog.color.copy(this._baseFog);
   }
 
   /* ---------------- 碰撞 / 射线 ---------------- */

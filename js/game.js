@@ -172,7 +172,8 @@ const el = {
   radio: $id('radio'), toast: $id('toast'),
   vignette: $id('vignette'), damageDirs: $id('damage-dirs'),
   goDesc: $id('go-desc'), goKills: $id('go-kills'), goHeadshots: $id('go-headshots'), goAccuracy: $id('go-accuracy'),
-  goTime: $id('go-time'), goBest: $id('go-best')
+  goTime: $id('go-time'), goBest: $id('go-best'), goCombo: $id('go-combo'), goScore: $id('go-score'),
+  combo: $id('combo'), comboTitle: $id('combo-title'), comboCount: $id('combo-count'), comboFill: $id('combo-fill')
 };
 
 /* ---------------- 设置 ---------------- */
@@ -351,9 +352,46 @@ function buildGunAssets() {
   camera.add(pistol);
   pistol.visible = false;
 
+  // ---------- M870 泵动霰弹枪（单机专属） ----------
+  const shotgun = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x4a3527, roughness: 0.72, metalness: 0.08, envMapIntensity: 0.35 });
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0x74231a, roughness: 0.68, metalness: 0.22, envMapIntensity: 0.35 });
+  add(shotgun, box(0.09, 0.125, 0.30), metal, 0, 0.02, -0.04);
+  add(shotgun, cyl(0.021, 0.021, 0.62, 10), metal, 0, 0.052, -0.50, Math.PI / 2);
+  add(shotgun, cyl(0.0235, 0.0235, 0.47, 10), metal, 0, 0.004, -0.42, Math.PI / 2);
+  add(shotgun, cyl(0.028, 0.028, 0.10, 10), polymer, 0, 0.052, -0.74, Math.PI / 2);
+  add(shotgun, box(0.082, 0.115, 0.24), wood, 0, -0.005, 0.20, -0.08);
+  add(shotgun, box(0.092, 0.15, 0.045), polymer, 0, -0.045, 0.32, -0.08);
+  add(shotgun, box(0.028, 0.015, 0.24), metal, 0, 0.096, -0.05);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0035, 5, 10), metal);
+  ring.position.set(0, 0.126, -0.12);
+  shotgun.add(ring);
+  add(shotgun, box(0.008, 0.042, 0.014), metal, 0, 0.112, -0.77);
+  const pump = new THREE.Group();
+  pump.position.set(0, 0.004, -0.34);
+  shotgun.add(pump);
+  add(pump, box(0.085, 0.08, 0.20), wood, 0, 0, 0);
+  for (let i = -1; i <= 1; i++) add(pump, box(0.09, 0.012, 0.018), metal, 0, 0, i * 0.062);
+  add(pump, box(0.078, 0.09, 0.11), glove, -0.005, -0.055, 0.0);
+  add(shotgun, box(0.075, 0.11, 0.085), glove, 0.005, -0.10, 0.10);
+  for (let i = 0; i < 3; i++) {
+    add(shotgun, cyl(0.013, 0.013, 0.06, 6), shellMat, -0.058, 0.045, -0.13 + i * 0.055);
+    add(shotgun, cyl(0.014, 0.014, 0.012, 6), metal, -0.058, 0.045, -0.163 + i * 0.055);
+  }
+  shotgun.scale.setScalar(0.92);
+  const shotgunMuzzle = new THREE.Object3D();
+  shotgunMuzzle.position.set(0, 0.052, -0.825);
+  shotgun.add(shotgunMuzzle);
+  const shotgunFlash = makeFlash(0.9);
+  shotgunFlash.position.copy(shotgunMuzzle.position);
+  shotgun.add(shotgunFlash);
+  camera.add(shotgun);
+  shotgun.visible = false;
+
   return {
     rifle: { group: rifle, muzzle: rifleMuzzle, flash: rifleFlash, mag: rifleMag },
-    pistol: { group: pistol, muzzle: pistolMuzzle, flash: pistolFlash, mag: null }
+    pistol: { group: pistol, muzzle: pistolMuzzle, flash: pistolFlash, mag: null },
+    shotgun: { group: shotgun, muzzle: shotgunMuzzle, flash: shotgunFlash, mag: null, pump, pumpBaseZ: pump.position.z }
   };
 }
 const gunAssets = buildGunAssets();
@@ -491,6 +529,7 @@ const G = {
   weapons: null, currentWeapon: 'rifle', reloading: false, reloadT: 0, reloadDur: 1,
   switchT: 0, adsT: 0, bloom: 0, gunKick: 0, gunSwayX: 0, gunSwayY: 0, sprintPose: 0,
   muzzleFlashT: 0, muzzleBase: 36, weaponBase: 20, sprinting: false,
+  pumpT: 0, combo: 0, comboT: 0, comboMax: 0,
   enemies: [], wave: 0, waveState: 'intermission', waveTimer: 0, waveQueue: [], waveTotal: 0, spawnT: 0,
   projectiles: [], projCursor: 0, pickups: [], chainQueue: [], dmgInds: [],
   casings: [], casingCursor: 0,
@@ -503,6 +542,9 @@ G.models = MODELS;
 G.enemyShoot = enemyShoot;
 G.damagePlayer = damagePlayer;
 G.onEnemyKilled = onEnemyKilled;
+window.addEventListener('berth-lightning', () => {
+  setTimeout(() => { if (G.audio) G.audio.thunder(); }, 420);
+});
 
 const _panRight = new THREE.Vector3();
 G.panFor = (x, z) => {
@@ -515,7 +557,7 @@ G.panFor = (x, z) => {
 let hudCache = {};
 
 function makeWeapons() {
-  return {
+  const weapons = {
     rifle: {
       key: 'rifle', name: 'M4A1 卡宾枪', auto: true, magSize: 30, mag: 30, reserve: 120, reserveMax: 240,
       interval: 0.098, damage: 34, headMult: 2.8, reloadTime: 2.2, reloadEmptyExtra: 0.5,
@@ -541,6 +583,22 @@ function makeWeapons() {
       magMesh: null, flashScale: 0.28, lastShot: -10, shotIndex: 0
     }
   };
+  if (!G.pvp) {
+    weapons.shotgun = {
+      key: 'shotgun', name: 'M870 霰弹枪', auto: false, magSize: 6, mag: 6, reserve: 24, reserveMax: 48,
+      interval: 0.82, damage: 15, headMult: 1.8, reloadTime: 2.6, reloadEmptyExtra: 0.35,
+      spread: 0.05, moveSpread: 0.04, jumpSpread: 0.08, adsSpread: 0.55,
+      bloomPer: 0.028, bloomMax: 0.07, kick: 0.052, kickYaw: 0.018,
+      falloffStart: 8, falloffEnd: 30, falloffMin: 0.35, range: 70,
+      tracerColor: 0xffb06a, sound: 'shotgun', adsFov: 70,
+      hip: { x: 0.17, y: -0.13, z: -0.46 }, ads: { x: 0, y: -0.108, z: -0.34 },
+      hipRotY: 0.045, hipRotZ: -0.012, reloadTilt: 0.7,
+      group: gunAssets.shotgun.group, muzzle: gunAssets.shotgun.muzzle, flash: gunAssets.shotgun.flash,
+      magMesh: null, flashScale: 0.95, lastShot: -10, shotIndex: 0,
+      pellets: 8, pump: gunAssets.shotgun.pump, pumpBaseZ: gunAssets.shotgun.pumpBaseZ
+    };
+  }
+  return weapons;
 }
 G.weapons = makeWeapons();
 
@@ -742,6 +800,10 @@ function resetGame() {
   G.stepAlt = false;
   G.lastEmpty = -10;
   G.sprinting = false;
+  G.pumpT = 0;
+  G.combo = 0;
+  G.comboT = 0;
+  G.comboMax = 0;
   G.wave = 0;
   G.waveState = 'intermission';
   G.waveTimer = 2.2;
@@ -758,6 +820,8 @@ function resetGame() {
   el.toast.classList.remove('on');
   el.hitmarker.className = '';
   for (const d of G.dmgInds) { d.t = 0; d.el.style.opacity = '0'; }
+  if (el.combo) el.combo.classList.remove('show', 'hot', 'pop');
+  if (el.comboFill) el.comboFill.style.transform = 'scaleX(0)';
   resetHudCache();
   camera.fov = 80;
   camera.updateProjectionMatrix();
@@ -786,11 +850,14 @@ function toMenu() {
   G.input.keys = Object.create(null);
   G.muzzleLight.intensity = 0;
   G.weaponLight.intensity = 0;
+  G.combo = 0;
+  G.comboT = 0;
   for (const k in G.weapons) {
     const w = G.weapons[k];
     if (w.flash) w.flash.visible = false;
     if (w.group) w.group.visible = false;
   }
+  if (el.combo) el.combo.classList.remove('show', 'hot', 'pop');
   hide('hud'); hide('pause'); hide('over'); hide('settings'); hide('help');
   show('start');
   clearTimeout(G.radioTimer);
@@ -842,6 +909,8 @@ function showGameOver() {
   el.goHeadshots.textContent = s.headshots;
   el.goAccuracy.textContent = acc + '%';
   el.goTime.textContent = U.formatTime(G.time);
+  if (el.goCombo) el.goCombo.textContent = G.comboMax || 0;
+  if (el.goScore) el.goScore.textContent = s.score;
   const prev = getBest();
   const now = Math.max(prev, G.wave);
   if (G.wave > prev) setBest(G.wave);
@@ -860,6 +929,7 @@ function startReload() {
   const empty = w.mag === 0;
   G.reloading = true;
   G.reloadDur = w.reloadTime + (empty ? (w.reloadEmptyExtra || 0) : 0);
+  if (hasAdrenaline()) G.reloadDur *= 0.85;
   G.reloadT = G.reloadDur;
   G.audio.reload(G.reloadDur);
 }
@@ -879,8 +949,13 @@ function switchWeapon(key) {
   if (old.flash) old.flash.visible = false;
   G.reloading = false;
   G.reloadT = 0;
+  G.pumpT = 0;
   G.muzzleFlashT = 0;
   G.muzzleLight.intensity = 0;
+  for (const k in G.weapons) {
+    const ww = G.weapons[k];
+    if (ww.pump) ww.pump.position.z = ww.pumpBaseZ;
+  }
   G.currentWeapon = key;
   G.switchT = 0.4;
   G.adsT = Math.min(G.adsT, 0.25);
@@ -895,6 +970,7 @@ document.addEventListener('keydown', e => {
     if (e.code === 'KeyR') startReload();
     else if (e.code === 'Digit1') switchWeapon('rifle');
     else if (e.code === 'Digit2') switchWeapon('pistol');
+    else if (e.code === 'Digit3') switchWeapon('shotgun');
     else if (e.code === 'KeyC') G.player.crouching = !G.player.crouching;
   }
   G.input.keys[e.code] = true;
@@ -926,9 +1002,12 @@ document.addEventListener('mousemove', e => {
   G.input.lookDX += mx;
   G.input.lookDY += my;
 });
-document.addEventListener('wheel', () => {
+document.addEventListener('wheel', e => {
   if (G.mode === 'playing' && !G.paused && (G.locked || G.testMode) && !G.player.dead) {
-    switchWeapon(G.currentWeapon === 'rifle' ? 'pistol' : 'rifle');
+    const order = G.pvp ? ['rifle', 'pistol'] : ['rifle', 'pistol', 'shotgun'];
+    const i = order.indexOf(G.currentWeapon);
+    const next = order[(i + (e.deltaY < 0 ? -1 : 1) + order.length) % order.length];
+    switchWeapon(next);
   }
 }, { passive: true });
 
@@ -965,6 +1044,9 @@ const _muzzle = new THREE.Vector3();
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _tmpTarget = new THREE.Vector3();
 const _tmpDir = new THREE.Vector3();
+const _baseDir = new THREE.Vector3();
+const _pelletDir = new THREE.Vector3();
+const _pelletEnd = new THREE.Vector3();
 
 function currentSpread(w) {
   const p = G.player;
@@ -1011,6 +1093,7 @@ function updateViewModel(dt) {
   for (const k in G.weapons) {
     const ww = G.weapons[k];
     if (ww.group) ww.group.visible = (ww === w) && !p.dead;
+    if (ww.pump) ww.pump.position.z = ww.pumpBaseZ;
   }
   if (p.dead) return;
 
@@ -1054,6 +1137,14 @@ function updateViewModel(dt) {
 
   w.group.position.set(x, y, z);
   w.group.rotation.set(rx, ry, rz);
+
+  if (G.pumpT > 0) {
+    G.pumpT = Math.max(0, G.pumpT - dt);
+    if (w.pump) {
+      const pt = 1 - G.pumpT / 0.42;
+      w.pump.position.z = w.pumpBaseZ + Math.sin(Math.PI * U.clamp(pt, 0, 1)) * 0.082;
+    }
+  }
 
   if (G.muzzleFlashT > 0) {
     G.muzzleFlashT -= dt;
@@ -1132,44 +1223,83 @@ function tryFire() {
   w.shotIndex++;
   G.stats.shots++;
 
+  camera.updateMatrixWorld(true);
   camera.getWorldDirection(_shootDir);
+  _baseDir.copy(_shootDir);
   _right.set(1, 0, 0).applyQuaternion(camera.quaternion);
   _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  const spread = currentSpread(w);
-  _shootDir.addScaledVector(_right, (Math.random() * 2 - 1) * spread)
-    .addScaledVector(_up, (Math.random() * 2 - 1) * spread)
-    .normalize();
-
-  const origin = camera.position;
-  const wh = G.world.raycast(origin, _shootDir, w.range);
-  let hitT = wh ? wh.t : w.range;
-  let hitE = null;
-  let hitHead = false;
-  for (const e of G.enemies) {
-    if (e.dead) continue;
-    const h = e.hitTest(origin, _shootDir, hitT);
-    if (h && h.t < hitT) {
-      hitT = h.t;
-      hitE = e;
-      hitHead = h.head;
-    }
-  }
-  let onlineHit = null;
-  const net = window.BerthOnline;
-  if (net && net.active) {
-    const oh = net.hitTest(origin, _shootDir, hitT);
-    if (oh && oh.t < hitT) {
-      hitT = oh.t;
-      hitHead = oh.head;
-      onlineHit = oh;
-      hitE = null;
-    }
-  }
-  _end.copy(origin).addScaledVector(_shootDir, hitT);
-
-  camera.updateMatrixWorld(true);
   w.muzzle.getWorldPosition(_muzzle);
-  G.fx.tracers.spawn(_muzzle, _end, w.tracerColor, 0.05);
+  const spread = currentSpread(w);
+  const origin = camera.position;
+  const pellets = Math.max(1, w.pellets || 1);
+  const net = window.BerthOnline;
+  let anyHit = false, anyKill = false, anyHead = false;
+  let bestOnline = null;
+  let lastDir = _baseDir;
+
+  for (let pi = 0; pi < pellets; pi++) {
+    _pelletDir.copy(_shootDir)
+      .addScaledVector(_right, (Math.random() * 2 - 1) * spread)
+      .addScaledVector(_up, (Math.random() * 2 - 1) * spread)
+      .normalize();
+    const dir = _pelletDir;
+    lastDir = dir;
+
+    const wh = G.world.raycast(origin, dir, w.range);
+    let hitT = wh ? wh.t : w.range;
+    let hitE = null;
+    let hitHead = false;
+    for (const e of G.enemies) {
+      if (e.dead) continue;
+      const h = e.hitTest(origin, dir, hitT);
+      if (h && h.t < hitT) {
+        hitT = h.t;
+        hitE = e;
+        hitHead = h.head;
+      }
+    }
+    let onlineHit = null;
+    if (net && net.active) {
+      const oh = net.hitTest(origin, dir, hitT);
+      if (oh && oh.t < hitT) {
+        hitT = oh.t;
+        hitHead = oh.head;
+        onlineHit = oh;
+        hitE = null;
+      }
+    }
+    _pelletEnd.copy(origin).addScaledVector(dir, hitT);
+
+    if (pellets === 1 || pi % 2 === 0) {
+      G.fx.tracers.spawn(_muzzle, _pelletEnd, w.tracerColor, 0.05);
+    }
+
+    if (onlineHit) {
+      anyHit = true;
+      if (!bestOnline || hitT < bestOnline.t) bestOnline = { id: onlineHit.id, head: hitHead, t: hitT };
+    } else if (hitE) {
+      let dmg = w.damage * U.lerp(1, w.falloffMin, U.clamp((hitT - w.falloffStart) / (w.falloffEnd - w.falloffStart), 0, 1));
+      if (hitHead) dmg *= w.headMult;
+      anyHit = true;
+      if (hitHead) anyHead = true;
+      const killed = hitE.damage(dmg, hitHead, _pelletEnd, dir);
+      if (killed) anyKill = true;
+    } else if (wh) {
+      const ob = wh.obstacle;
+      if (ob && ob.explosive) {
+        ob.hp -= w.damage;
+        if (ob.hp <= 0) {
+          explodeBarrel(ob);
+        } else {
+          G.fx.worldImpact(_pelletEnd, wh.normal, false, 0.08);
+        }
+      } else if (ob && ob.isBarrel) {
+        G.fx.worldImpact(_pelletEnd, wh.normal, false, 0.09);
+      } else {
+        G.fx.worldImpact(_pelletEnd, wh.normal, true, wh.surface === 'floor' ? U.rand(0.1, 0.15) : U.rand(0.09, 0.15));
+      }
+    }
+  }
 
   if (w.flash) {
     w.flash.visible = true;
@@ -1179,8 +1309,8 @@ function tryFire() {
   G.muzzleFlashT = 0.055;
   G.muzzleLight.position.copy(_muzzle);
   G.muzzleLight.intensity = G.muzzleBase;
-  G.gunKick = Math.min(1.8, G.gunKick + 0.9);
-  G.player.shake = Math.max(G.player.shake, 0.07);
+  G.gunKick = Math.min(1.8, G.gunKick + 0.9 * (w.pump ? 1.4 : 1));
+  G.player.shake = Math.max(G.player.shake, w.pump ? 0.16 : 0.07);
   G.bloom = Math.min(w.bloomMax, G.bloom + w.bloomPer);
   spawnCasing();
 
@@ -1189,45 +1319,28 @@ function tryFire() {
   G.player.recoilYaw = U.clamp(G.player.recoilYaw + (Math.sin(w.shotIndex * 1.7) * 0.6 + U.rand(-1, 1) * 0.6) * w.kickYaw * kickMult, -0.1, 0.1);
 
   G.audio.shot(w.sound, 1, 0);
-  G.fx.muzzleSmoke(_muzzle, _shootDir);
+  G.fx.muzzleSmoke(_muzzle, lastDir);
+  if (w.pump) {
+    G.pumpT = 0.42;
+    G.audio.pump(0.20);
+  }
 
-  if (onlineHit) {
+  if (anyHit) {
     G.stats.hits++;
-    showHitmarker(hitHead, false);
-    G.audio.hit(hitHead);
-  } else if (hitE) {
-    let dmg = w.damage * U.lerp(1, w.falloffMin, U.clamp((hitT - w.falloffStart) / (w.falloffEnd - w.falloffStart), 0, 1));
-    if (hitHead) dmg *= w.headMult;
-    G.stats.hits++;
-    const killed = hitE.damage(dmg, hitHead, _end, _shootDir);
-    showHitmarker(hitHead, killed);
-    G.audio.hit(hitHead);
-    if (killed) {
-      G.audio.kill(hitHead);
-      G.hitstop = hitHead ? 0.085 : 0.06;
-      G.player.shake = Math.max(G.player.shake, 0.11);
-    }
-  } else if (wh) {
-    const ob = wh.obstacle;
-    if (ob && ob.explosive) {
-      ob.hp -= w.damage;
-      if (ob.hp <= 0) {
-        explodeBarrel(ob);
-      } else {
-        G.fx.worldImpact(_end, wh.normal, false, 0.08);
-      }
-    } else if (ob && ob.isBarrel) {
-      G.fx.worldImpact(_end, wh.normal, false, 0.09);
-    } else {
-      G.fx.worldImpact(_end, wh.normal, true, wh.surface === 'floor' ? U.rand(0.1, 0.15) : U.rand(0.09, 0.15));
+    showHitmarker(anyHead, anyKill);
+    G.audio.hit(anyHead);
+    if (anyKill) {
+      G.audio.kill(anyHead);
+      G.hitstop = anyHead ? 0.085 : 0.06;
+      G.player.shake = Math.max(G.player.shake, 0.11 + (w.pump ? 0.03 : 0));
     }
   }
   if (net && net.active) {
     net.onLocalFire({
       weapon: w.key,
       origin: [origin.x, origin.y, origin.z],
-      dir: [_shootDir.x, _shootDir.y, _shootDir.z],
-      hit: onlineHit ? { id: onlineHit.id, head: hitHead } : null
+      dir: [lastDir.x, lastDir.y, lastDir.z],
+      hit: bestOnline ? { id: bestOnline.id, head: bestOnline.head } : null
     });
   }
 }
@@ -1279,6 +1392,52 @@ function updateChain(dt) {
   }
 }
 
+/* ---------------- 连杀 / 肾上腺素 ---------------- */
+function hasAdrenaline() {
+  return !G.pvp && G.combo >= 3 && G.comboT > 0;
+}
+
+function comboLabel(n) {
+  if (n === 2) return '双杀';
+  if (n === 3) return '三杀';
+  if (n === 4) return '四杀';
+  if (n === 5) return '五连杀';
+  if (n >= 8) return '无人能挡';
+  if (n >= 6) return '狂暴连杀';
+  return '连杀';
+}
+
+function resetCombo() {
+  G.combo = 0;
+  G.comboT = 0;
+  if (el.combo) el.combo.classList.remove('show', 'hot', 'pop');
+  if (el.comboFill) el.comboFill.style.transform = 'scaleX(0)';
+}
+
+function registerKill(head, baseScore) {
+  G.combo = (G.comboT > 0 ? G.combo : 0) + 1;
+  G.comboT = 4.2;
+  if (G.combo > G.comboMax) G.comboMax = G.combo;
+  if (baseScore) {
+    const mult = 1 + Math.min(8, G.combo - 1) * 0.15;
+    G.stats.score += Math.round(baseScore * mult);
+  }
+  if (G.pvp) return;
+  if (G.combo === 3) {
+    showToast('肾上腺素启动：移动更快 · 换弹更迅速', 1900);
+  }
+  if (G.combo > 0 && G.combo % 5 === 0) {
+    const p = G.player;
+    p.hp = Math.min(p.maxHp, p.hp + 8);
+    for (const k in G.weapons) {
+      const w = G.weapons[k];
+      if (w.reserveMax) w.reserve = Math.min(w.reserveMax, w.reserve + 8);
+    }
+    G.audio.heal();
+    showToast('连杀奖励：生命 +8 · 全武器备弹 +8', 2200);
+  }
+}
+
 /* ---------------- 波次 ---------------- */
 function countAlive() {
   let n = 0;
@@ -1289,11 +1448,13 @@ function countAlive() {
 function waveComposition(n) {
   const total = Math.min(3 + n * 2, 24);
   let heavy = n >= 4 ? Math.min(1 + Math.floor((n - 4) / 3), 3) : 0;
-  let rusher = n >= 2 ? Math.min(Math.ceil(total * 0.25), total - heavy) : 0;
-  const grunt = Math.max(0, total - heavy - rusher);
+  let sniper = n >= 3 ? Math.min(1 + Math.floor((n - 3) / 5), 2) : 0;
+  let rusher = n >= 2 ? Math.min(Math.ceil(total * 0.25), total - heavy - sniper) : 0;
+  let grunt = Math.max(0, total - heavy - rusher - sniper);
   const q = [];
   for (let i = 0; i < grunt; i++) q.push('grunt');
   for (let i = 0; i < rusher; i++) q.push('rusher');
+  for (let i = 0; i < sniper; i++) q.push('sniper');
   for (let i = 0; i < heavy; i++) q.push('heavy');
   for (let i = q.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1306,10 +1467,11 @@ function waveRadioLine(n) {
   const lines = [
     '指挥部：东侧围栏有动静。',
     '指挥部：他们分散开了，注意交叉火力。',
-    '指挥部：别露头太久，先找掩体。',
+    '指挥部：狙击手进入射界了——看到红线就动！',
     '指挥部：重火力出现了，找掩体。',
     '指挥部：他们又上来了。',
-    '指挥部：弹药省着点用，这不是靶场。'
+    '指挥部：弹药省着点用，这不是靶场。',
+    '指挥部：守住了？别放松，雷达上还有热源。'
   ];
   return n <= lines.length ? lines[n - 1] : '指挥部：第 ' + n + ' 波，继续守住。';
 }
@@ -1347,8 +1509,14 @@ function waveCleared() {
   const r = G.weapons.rifle, pi = G.weapons.pistol;
   r.reserve = Math.min(r.reserveMax, r.reserve + 30);
   pi.reserve = Math.min(pi.reserveMax, pi.reserve + 10);
+  let sgTxt = '';
+  if (G.weapons.shotgun) {
+    const sg = G.weapons.shotgun;
+    sg.reserve = Math.min(sg.reserveMax, sg.reserve + 12);
+    sgTxt = ' · 霰弹 +12';
+  }
   showRadio('指挥部：暂时安静了。补一下弹药，别放松。', 2600);
-  showToast('补给：生命 +15 · 步枪弹 +30 · 手枪弹 +10', 2400);
+  showToast('补给：生命 +15 · 步枪弹 +30 · 手枪弹 +10' + sgTxt, 2400);
 }
 
 function updateWaves(dt) {
@@ -1405,17 +1573,18 @@ function enemyShoot(enemy, muzzle) {
   pr.mesh.visible = true;
 
   const atten = U.clamp(1 - dist / 45, 0.16, 0.9);
-  G.audio.shot(enemy.type === 'heavy' ? 'heavy' : 'enemy', atten, G.panFor(enemy.group.position.x, enemy.group.position.z));
+  const kind = enemy.type === 'heavy' ? 'heavy' : (enemy.type === 'sniper' ? 'sniper' : 'enemy');
+  G.audio.shot(kind, atten, G.panFor(enemy.group.position.x, enemy.group.position.z));
 }
 
 function onEnemyKilled(enemy, head) {
   G.stats.kills++;
   if (head) G.stats.headshots++;
-  G.stats.score += enemy.cfg.score + (head ? 50 : 0);
+  registerKill(head, enemy.cfg.score + (head ? 50 : 0));
 
   const pos = enemy.group.position.clone();
   let drop = null;
-  if (enemy.type === 'heavy') {
+  if (enemy.type === 'heavy' || enemy.type === 'sniper') {
     drop = (G.player.hp < 60 && Math.random() < 0.6) ? 'health' : 'ammo';
   } else {
     const r = Math.random();
@@ -1471,8 +1640,14 @@ function collectPickup(pk) {
     const r = G.weapons.rifle, pi = G.weapons.pistol;
     r.reserve = Math.min(r.reserveMax, r.reserve + 30);
     pi.reserve = Math.min(pi.reserveMax, pi.reserve + 10);
+    let sgTxt = '';
+    if (G.weapons.shotgun) {
+      const sg = G.weapons.shotgun;
+      sg.reserve = Math.min(sg.reserveMax, sg.reserve + 12);
+      sgTxt = ' / +12';
+    }
     G.audio.pickup();
-    showToast('拾取：弹药箱  +30 / +10', 1800);
+    showToast('拾取：弹药箱  +30 / +10' + sgTxt, 1800);
   }
   G.stats.score += 20;
 }
@@ -1494,7 +1669,7 @@ function updatePickups(dt) {
     if (dx * dx + dz * dz > 1.4 * 1.4) continue;
     const full = pk.type === 'health'
       ? p.hp >= p.maxHp
-      : (G.weapons.rifle.reserve >= G.weapons.rifle.reserveMax && G.weapons.pistol.reserve >= G.weapons.pistol.reserveMax);
+      : Object.values(G.weapons).every(w => !w.reserveMax || w.reserve >= w.reserveMax);
     if (full) continue;
     collectPickup(pk);
     G.scene.remove(pk.group);
@@ -1538,6 +1713,7 @@ function damagePlayer(amount, source) {
     G.input.ads = false;
     G.audio.hurt();
     G.audio.death();
+    resetCombo();
     if (document.pointerLockElement) document.exitPointerLock();
   } else {
     G.audio.hurt();
@@ -1642,6 +1818,7 @@ function updatePlayer(dt) {
   if (p.crouching) speed = 2.4;
   if (inp.ads) speed *= 0.55;
   if (G.reloading) speed *= 0.86;
+  if (hasAdrenaline()) speed *= 1.08;
   const accel = p.grounded ? 11 : 2.0;
   p.vel.x = U.damp(p.vel.x, wx * speed, accel, dt);
   p.vel.z = U.damp(p.vel.z, wz * speed, accel, dt);
@@ -1751,6 +1928,10 @@ function updateGame(dt) {
     simDt = dt * 0.12;
   }
   G.time += simDt;
+  if (G.comboT > 0) {
+    G.comboT -= simDt;
+    if (G.comboT <= 0) { G.comboT = 0; G.combo = 0; }
+  }
   if (G.testMode) autoPlay();
   G.world.update(simDt);
   G.world.updateNav(simDt, G.player.pos.x, G.player.pos.z);
@@ -1834,6 +2015,27 @@ function updateHUD(dt) {
   const kicker = G.pvp ? '第七泊位 · 联机死斗' : '第七泊位 · 夜班';
   if (hudCache.kicker !== kicker) { hudCache.kicker = kicker; if (el.hudKicker) el.hudKicker.textContent = kicker; }
 
+  const comboShow = G.combo >= 2 && G.comboT > 0 && !p.dead;
+  if (hudCache.comboShow !== comboShow) {
+    hudCache.comboShow = comboShow;
+    el.combo.classList.toggle('show', comboShow);
+    if (!comboShow) el.combo.classList.remove('pop');
+  }
+  if (comboShow) {
+    if (hudCache.combo !== G.combo) {
+      hudCache.combo = G.combo;
+      el.comboTitle.textContent = comboLabel(G.combo);
+      el.comboCount.textContent = G.combo;
+      el.combo.classList.toggle('hot', G.combo >= 3);
+      el.combo.classList.remove('pop');
+      void el.combo.offsetWidth;
+      el.combo.classList.add('pop');
+    }
+    el.comboFill.style.transform = 'scaleX(' + U.clamp(G.comboT / 4.2, 0, 1).toFixed(3) + ')';
+  } else {
+    hudCache.combo = 0;
+  }
+
   if (hudCache.weapon !== w.key) {
     hudCache.weapon = w.key;
     el.weaponName.textContent = w.name;
@@ -1861,7 +2063,7 @@ function updateHUD(dt) {
     el.ammoHint.className = hintCls;
   }
 
-  const adsHide = G.adsT > 0.55 || p.dead;
+  const adsHide = (G.adsT > 0.55 && w.key !== 'shotgun') || p.dead;
   if (hudCache.adsHide !== adsHide) {
     hudCache.adsHide = adsHide;
     el.crosshair.classList.toggle('ads', adsHide);
@@ -2023,12 +2225,14 @@ window.__game = G;
 G.debug = {
   startGame, resetGame, toMenu, spawnEnemy, beginWave, explodeBarrel, applyQuality,
   damagePlayer, showGameOver, updateGame, waveComposition, makeWeapons, snapshotCanvas,
-  switchWeapon, startReload, tryFire, requestLock,
+  switchWeapon, startReload, tryFire, requestLock, registerKill, resetCombo,
+  lightning() { world.triggerLightning(camera); },
   killAll() {
     for (const e of G.enemies) if (!e.dead) e.damage(99999, false, null, null);
   }
 };
 
+setTimeout(() => audio.preloadSamples(), 2800);
 requestAnimationFrame(loop);
 if (TEST_MODE) {
   startGame();

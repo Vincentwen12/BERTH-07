@@ -14,11 +14,14 @@ class SFX {
     this.spaceIn = null;
     this._ambient = false;
     this.samples = {};
+    this.samplesLoaded = false;
+    this._soundsPromise = null;
   }
 
   init() {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') this.ctx.resume();
+      this._ensureSamples();
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -65,9 +68,35 @@ class SFX {
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     this.noiseBuf = buf;
 
-    this.loadSamples();
+    this._ensureSamples();
     this.startAmbient();
     if (ctx.state === 'suspended') ctx.resume();
+  }
+
+  /** 声音采样脚本很大，放到主菜单出现之后再后台拉取。 */
+  preloadSamples() {
+    return this._ensureSamples();
+  }
+
+  _ensureSamples() {
+    if (window.BERTH_SOUNDS) {
+      if (this.ctx) this.loadSamples();
+      return Promise.resolve();
+    }
+    if (this._soundsPromise) return this._soundsPromise;
+    this._soundsPromise = new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = 'assets/sounds.js';
+      s.async = true;
+      s.onload = () => {
+        this._soundsPromise = null;
+        if (this.ctx) this.loadSamples();
+        resolve();
+      };
+      s.onerror = () => { this._soundsPromise = null; resolve(); };
+      document.head.appendChild(s);
+    });
+    return this._soundsPromise;
   }
 
   setVolume(v01) {
@@ -90,7 +119,8 @@ class SFX {
 
   loadSamples() {
     const A = window.BERTH_SOUNDS;
-    if (!this.ctx || !A) return;
+    if (!this.ctx || !A || this.samplesLoaded) return;
+    this.samplesLoaded = true;
     for (const key of Object.keys(A)) {
       try {
         const buf = this._b64ToBuffer(A[key]);
@@ -241,6 +271,22 @@ class SFX {
         this._noise(0.11, 'bandpass', 1600, 0.6, 0.5 * v, 0, 600, 0.2, pan);
         this._noise(0.04, 'highpass', 3300, 0.7, 0.17 * v, 0, 0, 0.1, pan);
       }
+    } else if (kind === 'shotgun') {
+      const played = this._sample('rifle', 0.95 * v, pan, 0.64 + Math.random() * 0.05, 0.3);
+      this._tone('sine', 96, 32, 0.24, 0.62 * v, 0, 0.25, pan);
+      this._noise(0.32, 'lowpass', 1100, 0.55, 0.38 * v, 0, 210, 0.35, pan);
+      this._noise(0.12, 'highpass', 2200, 0.6, 0.14 * v, 0, 0, 0.2, pan);
+      if (!played) {
+        this._noise(0.26, 'lowpass', 900, 0.6, 0.7 * v, 0, 160, 0.3, pan);
+        this._noise(0.12, 'lowpass', 250, 0.6, 0.45 * v, 0, 80, 0.3, pan);
+      }
+    } else if (kind === 'sniper') {
+      const played = this._sample('rifle', 0.7 * v, pan, 1.18 + Math.random() * 0.05, 0.45);
+      this._tone('triangle', 260, 70, 0.13, 0.3 * v, 0, 0.35, pan);
+      this._noise(0.16, 'highpass', 1900, 0.6, 0.16 * v, 0, 0, 0.35, pan);
+      if (!played) {
+        this._noise(0.16, 'lowpass', 1300, 0.6, 0.45 * v, 0, 360, 0.4, pan);
+      }
     } else if (kind === 'heavy') {
       const played = this._sample('rifle', 0.65 * v, pan, 0.86 + Math.random() * 0.05, 0.3);
       this._tone('triangle', 115, 40, 0.15, 0.3 * v, 0, 0.25, pan);
@@ -271,6 +317,16 @@ class SFX {
     this._tone('sine', 150, 70, 0.07, 0.15 * v, d * 0.7, 0.05, 0);
     this._noise(0.045, 'bandpass', 2300, 0.8, 0.13 * v, d * 0.9, 0, 0.05, 0);
     this._noise(0.04, 'bandpass', 1700, 0.8, 0.09 * v, d * 0.9 + 0.06, 0, 0.04, 0);
+  }
+
+  /** 霰弹枪的两段泵动声。 */
+  pump(delay) {
+    if (!this.ctx) return;
+    const d = delay === undefined ? 0.18 : delay;
+    this._noise(0.045, 'bandpass', 1200, 1.3, 0.13, d, 0, 0.08, 0);
+    this._tone('sine', 190, 95, 0.05, 0.07, d, 0.08, 0);
+    this._noise(0.05, 'bandpass', 900, 1.3, 0.11, d + 0.17, 0, 0.08, 0);
+    this._tone('sine', 160, 80, 0.04, 0.055, d + 0.17, 0.08, 0);
   }
 
   enemyStep(vol, pan) {

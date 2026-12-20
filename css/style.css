@@ -18,6 +18,12 @@ button,input,select{font-family:inherit;}
 
 #game-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;background:#06090c;}
 
+/* 电影颗粒：叠在 3D 画面上，不拦截操作 */
+#film-grain{position:fixed;left:-15%;top:-15%;width:130%;height:130%;z-index:6;pointer-events:none;opacity:.055;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:160px 160px;animation:grainShift .32s steps(2,end) infinite;will-change:transform;}
+@keyframes grainShift{0%{transform:translate(0,0)}25%{transform:translate(-2%,1%)}50%{transform:translate(1%,-2%)}75%{transform:translate(-1%,-1%)}100%{transform:translate(0,0)}}
+
 /* ---------- overlays ---------- */
 .overlay{position:fixed;inset:0;z-index:50;}
 .overlay#settings-modal,.overlay#help-modal{z-index:70;}
@@ -87,6 +93,17 @@ kbd{display:inline-block;min-width:24px;text-align:center;padding:3px 6px;font-f
 
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;z-index:10;pointer-events:none;font-family:var(--mono);color:var(--ink);text-shadow:0 1px 2px rgba(0,0,0,.9);}
+
+#combo{position:absolute;left:50%;top:74px;transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .18s ease;pointer-events:none;}
+#combo.show{opacity:1;}
+#combo-title{font-family:var(--sans);font-size:30px;font-weight:800;font-style:italic;letter-spacing:.1em;color:#f3e7cf;text-shadow:0 0 22px rgba(255,110,45,.45),0 2px 5px #000;}
+#combo.hot #combo-title{color:#ffb066;text-shadow:0 0 24px rgba(255,80,20,.75),0 2px 5px #000;}
+#combo.pop #combo-title{animation:comboPop .24s cubic-bezier(.2,1.5,.4,1);}
+.combo-sub{margin-top:1px;font-family:var(--mono);font-size:10px;letter-spacing:.15em;color:#d9d3c6;}
+.combo-sub b{color:var(--accent);font-weight:700;}
+.combo-bar{width:128px;height:2px;margin:6px auto 0;background:rgba(255,255,255,.16);overflow:hidden;}
+.combo-bar i{display:block;width:100%;height:100%;background:linear-gradient(90deg,#ff7c3a,#f5d391);transform-origin:left center;}
+@keyframes comboPop{0%{transform:scale(1.42);}100%{transform:scale(1);}}
 #vignette{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(45,0,0,0) 48%,rgba(90,8,4,.45) 84%,rgba(60,0,0,.8) 100%);}
 #top-left{position:absolute;left:26px;top:22px;}
 .hud-kicker{font-family:var(--sans);font-size:10px;letter-spacing:.18em;color:#8c9293;margin-bottom:10px;}
@@ -158,6 +175,7 @@ kbd{display:inline-block;min-width:24px;text-align:center;padding:3px 6px;font-f
   .stats-grid > div:nth-child(-n+2){border-bottom:1px solid var(--line);}
   .panel{padding:22px 18px 18px;}
   #radio{max-width:80vw;white-space:normal;text-align:center;}
+  #combo-title{font-size:24px;}
 }
 
 /* ---------- 联机对战 ---------- */

@@ -1,7 +1,7 @@
 'use strict';
 /* 泊位七 联机对战客户端（零依赖，原生 WebSocket）
  * 房间、大厅、死斗同步、远程玩家渲染和计分板都在这个文件里。
- * 需要先用 node server.js 启动服务器，再通过 http(s) 打开页面。 */
+ * 需要先用 npm start（或 node server.js）启动服务器，再通过 http(s) 打开页面。 */
 (function () {
   const $id = id => document.getElementById(id);
   const NAME_KEY = 'berth07.name';
@@ -141,7 +141,7 @@
       if (S.room) return;
       setModalError('');
       if (!S.canOnline) {
-        UI.onlineHint.textContent = '当前是直接双击打开（file://），无法连接联机服务器。请在游戏目录运行 node server.js，再用浏览器打开 http://localhost:8080/。';
+        UI.onlineHint.textContent = '当前是直接双击打开（file://），无法连接联机服务器。请在游戏目录运行 npm start，再用浏览器打开 http://localhost:8080/。';
         setBusy(true);
       } else {
         UI.onlineHint.textContent = '创建房间后把房间号或邀请链接发给朋友。最多 8 人；先到 10 杀或 5 分钟内击杀最多者获胜。' + (isLocalOnly() ? ' 你当前用的是 localhost，远程朋友请改用服务器启动时打印的局域网/公网地址打开，或只分享房间号。' : ' 朋友需要打开同一个服务器地址。');
@@ -213,7 +213,7 @@
         S.ws.send(JSON.stringify({ t: 'create', name }));
       }).catch(err => {
         setBusy(false);
-        const msg = err && /WebSocket|connect|联网|connect/i.test(String(err.message)) ? '无法连接联机服务器。请确认已启动 node server.js，并通过 http://localhost:8080/ 打开游戏。' : String(err.message || err);
+        const msg = err && /WebSocket|connect|联网|connect/i.test(String(err.message)) ? '无法连接联机服务器。请确认已运行 npm start，并通过 http://localhost:8080/ 打开游戏。' : String(err.message || err);
         setModalError(msg);
       });
     }
@@ -496,6 +496,7 @@
       p.dead = true; p.hp = 0;
       p.vel.set(0, 0, 0); p.deathT = 0;
       G.input.fire = false; G.input.ads = false;
+      if (G.debug && G.debug.resetCombo) G.debug.resetCombo();
       if (UI.deadInfo) UI.deadInfo.textContent = byName ? ('你被 ' + byName + ' 击倒。') : '你被击倒。';
       show(UI.dead);
       G.audio.hurt();
@@ -519,6 +520,7 @@
       }
       if (msg.killer && msg.killer.id === S.myId) {
         G.audio.kill(!!msg.head);
+        if (G.debug && G.debug.registerKill) G.debug.registerKill(!!msg.head, 0);
       }
     }
     function refreshEndControls() {
@@ -830,7 +832,7 @@
     }, true);
 
     if (!S.canOnline) {
-      UI.onlineHint.textContent = '当前是直接双击打开（file://），无法联机。请运行 node server.js，再用 http://localhost:8080/ 打开。';
+      UI.onlineHint.textContent = '当前是直接双击打开（file://），无法联机。请运行 npm start，再用 http://localhost:8080/ 打开。';
     }
     const urlRoom = new URLSearchParams(location.search).get('room');
     if (urlRoom) {

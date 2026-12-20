@@ -8,6 +8,7 @@
 </head>
 <body>
 <canvas id="game-canvas"></canvas>
+<div id="film-grain" aria-hidden="true"></div>
 
 <!-- ============ 主菜单 ============ -->
 <div id="start-screen" class="overlay menu">
@@ -44,7 +45,7 @@
       <div class="ctrl"><kbd>左键</kbd><span>开火</span></div>
       <div class="ctrl"><kbd>右键</kbd><span>机瞄</span></div>
       <div class="ctrl"><kbd>R</kbd><span>换弹</span></div>
-      <div class="ctrl"><kbd>1</kbd><kbd>2</kbd><span>步枪 / 手枪</span></div>
+      <div class="ctrl"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>M4 / 手枪 / 霰弹枪（单机）</span></div>
       <div class="ctrl"><kbd>Shift</kbd><span>冲刺（冲刺时不能开火）</span></div>
       <div class="ctrl"><kbd>空格</kbd><span>跳跃</span></div>
       <div class="ctrl"><kbd>C</kbd><span>蹲下 / 起身</span></div>
@@ -57,7 +58,10 @@
       <p>敌人会瞄准、点射、换弹。别长时间露头，先找掩体再还击。</p>
       <p>红色油桶会爆炸，可以用来清场——离远点。</p>
       <p>每波结束会补充少量弹药和急救用品。</p>
-      <p>联机死斗：先运行 <code>node server.js</code>，通过 <code>http://localhost:8080/</code> 打开；创建房间并分享房间号，至少 2 人后房主开始。最多 8 人，先到 10 杀或 5 分钟内击杀最多者获胜。</p>
+      <p>联机死斗：先在游戏目录运行 <code>npm start</code>，通过 <code>http://localhost:8080/</code> 打开；创建房间并分享房间号，至少 2 人后房主开始。最多 8 人，先到 10 杀或 5 分钟内击杀最多者获胜。</p>
+      <p><b>连杀</b>：4 秒内连续击杀会累积连杀。3 连杀启动“肾上腺素”（移动、换弹更快）；5 连杀会回复少量生命和弹药。</p>
+      <p><b>狙击手</b>：第 3 波起可能出现。红色激光是开枪预警，看到红线就移动或躲进掩体。</p>
+      <p><b>M870 霰弹枪</b>：按 <kbd>3</kbd> 切换，近距离一枪一片；单机专属，联机仍使用步枪和手枪。</p>
     </div>
     <p class="credits">模型：Quaternius（SWAT，CC0）· KolosStudios（Soldier，CC-BY 3.0）· 音效：qubodup、DarkShroom、EricsSoundschmiede、sqeeeek（CC0）· 引擎：Three.js（MIT）</p>
     <div class="panel-actions">
@@ -123,6 +127,7 @@
       <div><span>存活时间</span><b id="go-time">0:00</b></div>
     </div>
     <div class="best-line">最佳纪录：第 <b id="go-best">0</b> 波</div>
+    <div class="best-line">本局得分 <b id="go-score">0</b> · 最高连杀 <b id="go-combo">0</b></div>
     <div class="stack-actions row">
       <button id="btn-again" class="btn primary">再来一次</button>
       <button id="btn-go-menu" class="btn ghost">回到主菜单</button>
@@ -133,6 +138,12 @@
 <!-- ============ HUD ============ -->
 <div id="hud" class="hidden">
   <div id="vignette"></div>
+
+  <div id="combo">
+    <div id="combo-title">双杀</div>
+    <div class="combo-sub">连杀 × <b id="combo-count">2</b></div>
+    <div class="combo-bar"><i id="combo-fill"></i></div>
+  </div>
 
   <div id="top-left">
     <div class="hud-kicker">第七泊位 · 夜班</div>
@@ -199,7 +210,7 @@
         <button id="btn-join-room" class="btn">加入房间</button>
       </div>
       <p id="online-error" class="online-error"></p>
-      <p id="online-hint" class="setting-note">联机需要启动本包里的服务器：在游戏目录运行 <code>node server.js</code>，再用浏览器打开 <code>http://localhost:8080/</code>。同一局域网的玩家可用服务器启动时显示的局域网地址加入。</p>
+      <p id="online-hint" class="setting-note">联机需要启动本包里的服务器：在游戏目录运行 <code>npm start</code>，再用浏览器打开 <code>http://localhost:8080/</code>。同一局域网的玩家可用服务器启动时显示的局域网地址加入。</p>
     </div>
   </div>
 </div>
@@ -265,18 +276,17 @@
 
 <div id="fatal" class="hidden"></div>
 
-<script src="lib/three.bundle.js"></script>
-<script src="assets/models/soldier.js"></script>
-<script src="assets/models/swat.js"></script>
-<script src="assets/models/m4.js"></script>
-<script src="js/util.js"></script>
-<script src="assets/sounds.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/textures.js"></script>
-<script src="js/world.js"></script>
-<script src="js/effects.js"></script>
-<script src="js/enemy.js"></script>
-<script src="js/game.js"></script>
-<script src="js/online.js"></script>
+<script src="lib/three.bundle.js" defer></script>
+<script src="assets/models/soldier.js" defer></script>
+<script src="assets/models/swat.js" defer></script>
+<script src="assets/models/m4.js" defer></script>
+<script src="js/util.js" defer></script>
+<script src="js/audio.js" defer></script>
+<script src="js/textures.js" defer></script>
+<script src="js/world.js" defer></script>
+<script src="js/effects.js" defer></script>
+<script src="js/enemy.js" defer></script>
+<script src="js/game.js" defer></script>
+<script src="js/online.js" defer></script>
 </body>
 </html>

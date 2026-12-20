@@ -51,6 +51,13 @@ class Enemy {
         spread: 0.04, bulletSpeed: 82, ranged: true, burst: 4, burstInterval: 0.09,
         aimMin: 0.5, aimMax: 0.8, cooldownMin: 2.6, cooldownMax: 3.4,
         mag: 30, reloadTime: 3.0, prefMin: 10, prefMax: 25, maxRange: 46
+      },
+      sniper: {
+        label: '狙击手', body: 0x3d4445, accent: 0x7a3b2c, band: 0x9b3324,
+        hp: 125, speed: 1.7, damage: 42, scale: 1.02, radius: 0.36, score: 240,
+        spread: 0.006, bulletSpeed: 128, ranged: true, burst: 1, burstInterval: 0.12,
+        aimMin: 1.1, aimMax: 1.45, cooldownMin: 2.6, cooldownMax: 3.8,
+        mag: 5, reloadTime: 3.2, prefMin: 16, prefMax: 30, maxRange: 55
       }
     };
   }
@@ -125,6 +132,7 @@ class Enemy {
     this.gunLower = 0;
     this.gunMountY = 1.18;
     this._buildModel();
+    if (this.type === 'sniper') this._buildLaser();
 
     this.group.position.set(x, 0, z);
     this.group.scale.setScalar(this.scale * 0.05);
@@ -354,6 +362,46 @@ class Enemy {
     }
   }
 
+  _buildLaser() {
+    const geo = new THREE.CylinderGeometry(0.012, 0.012, 1, 5, 1, true);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xff3b24, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false, fog: false
+    });
+    this.laser = new THREE.Mesh(geo, mat);
+    this.laser.frustumCulled = false;
+    this.laser.visible = false;
+    this.laser.renderOrder = 7;
+    this.game.scene.add(this.laser);
+    this._laserFrom = new THREE.Vector3();
+    this._laserTo = new THREE.Vector3();
+    this._laserDir = new THREE.Vector3();
+    this._laserQ = new THREE.Quaternion();
+    this._upY = new THREE.Vector3(0, 1, 0);
+  }
+
+  _updateLaser(active) {
+    if (!this.laser) return;
+    if (!active || this.dead) { this.laser.visible = false; return; }
+    const g = this.game, p = g.player;
+    this.group.updateMatrixWorld(true);
+    if (this.muzzleAnchor) this.muzzleAnchor.getWorldPosition(this._laserFrom);
+    else this._laserFrom.set(this.group.position.x, 1.3 * this.scale, this.group.position.z);
+    this._laserTo.set(p.pos.x, p.pos.y + (p.crouching ? 0.92 : 1.22), p.pos.z);
+    this._laserDir.copy(this._laserTo).sub(this._laserFrom);
+    const dist = this._laserDir.length();
+    if (dist < 0.01) { this.laser.visible = false; return; }
+    this._laserDir.multiplyScalar(1 / dist);
+    const wh = g.world.raycast(this._laserFrom, this._laserDir, dist);
+    const len = wh ? Math.max(0.25, wh.t) : dist;
+    this.laser.position.copy(this._laserFrom).addScaledVector(this._laserDir, len * 0.5);
+    this._laserQ.setFromUnitVectors(this._upY, this._laserDir);
+    this.laser.quaternion.copy(this._laserQ);
+    this.laser.scale.set(1, len, 1);
+    this.laser.visible = true;
+    this.laser.material.opacity = 0.58 + 0.22 * Math.sin(g.time * 19 + this.seed);
+  }
+
   _setClip(name, fade) {
     if (!this.mixer) return;
     if (this.currentClip === name) return;
@@ -460,6 +508,7 @@ class Enemy {
     this.fallTarget = -Math.PI / 2 * (0.85 + Math.random() * 0.3);
     this.flashT = 0;
     if (this.flash) this.flash.visible = false;
+    if (this.laser) this.laser.visible = false;
     if (this.useModel) this._setClip('Death', 0.05);
     this.game.onEnemyKilled(this, head);
   }
@@ -596,6 +645,7 @@ class Enemy {
     const pos = this.group.position;
     if (p.dead) {
       this.wantAim = false;
+      if (this.laser) this.laser.visible = false;
       this._animate(dt, 0);
       return;
     }
@@ -715,6 +765,7 @@ class Enemy {
       }
     }
 
+    if (this.type === 'sniper') this._updateLaser(this.fireState === 'aim');
     this._animate(dt, moving);
     if (this.meleeAnim > 0) this.meleeAnim -= dt;
   }
@@ -779,6 +830,11 @@ class Enemy {
 
   dispose() {
     this.game.scene.remove(this.group);
+    if (this.laser) {
+      this.game.scene.remove(this.laser);
+      this.laser.geometry.dispose();
+      this.laser.material.dispose();
+    }
     if (this.matBody) this.matBody.dispose();
     if (this.matAccent) this.matAccent.dispose();
     if (this.glowMats) {
