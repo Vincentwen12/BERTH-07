@@ -1,0 +1,11 @@
+version = 1
+
+# Pxxl：必须作为 Web Service 部署，Static App 不会运行 server.js。
+[build]
+language = "javascript"
+packageManager = "npm"
+installCommand = "npm install --omit=dev --no-audit --no-fund"
+buildCommand = "exit 0"
+startCommand = "npm start"
+port = 8080
+nodeVersion = "22"

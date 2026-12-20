@@ -18,6 +18,12 @@ npm start
 
 > 需要联机时必须使用 `npm start`（或 `node server.js` / `start-online.bat` / `start-online.sh`）。
 
+### 部署到 Pxxl
+
+联机不能部署成 Pxxl 的 **Static App**：那只会发布静态文件，不会运行 `server.js`，浏览器就会提示“与服务器的连接已断开”。
+
+把 Pxxl 项目的目标类型改为 **Web Service**（或新建一个 Web Service 项目绑定同一个仓库）。仓库根目录已带 `pxxl.toml`，会使用 Node / `npm start` / 端口 8080；重新部署后网页和 WebSocket `/ws` 都由同一个服务提供。Pxxl 代理支持 WebSocket，不需要额外配置。
+
 点击「进入堆场」后鼠标会被锁定；按 **ESC** 释放鼠标并暂停。点击「继续」重新锁定。
 
 ## 联机对战（创建房间）
@@ -145,6 +151,7 @@ npm start
 ├─ index.html
 ├─ server.js
 ├─ package.json
+├─ pxxl.toml
 ├─ start-online.sh / start-online.bat
 ├─ css/style.css
 ├─ js/
